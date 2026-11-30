@@ -18,6 +18,7 @@ if (!string.IsNullOrWhiteSpace(sentryDsn))
     {
         options.Dsn = sentryDsn;
         options.Environment = builder.Environment.EnvironmentName;
+        options.Debug = true;
     });
 }
 
@@ -387,6 +388,7 @@ app.MapGet("/ready", async (AppDbContext db, DatabaseInitializer initializer) =>
             new { Status = "DatabaseUnavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
 });
+
 app.MapGet("/debug/sentry-test", (HttpContext _) =>
     throw new InvalidOperationException("Sentry test exception from digital-wallet-api"));
 
