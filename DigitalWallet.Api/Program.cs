@@ -79,6 +79,8 @@ app.Use(async (context, next) =>
 
     context.Items["SessionId"] = sessionId;
 
+    SentrySdk.ConfigureScope(scope => scope.SetTag("session.id", sessionId));
+
     var logger = context.RequestServices
         .GetRequiredService<ILoggerFactory>()
         .CreateLogger("SessionScope");
@@ -385,6 +387,8 @@ app.MapGet("/ready", async (AppDbContext db, DatabaseInitializer initializer) =>
             new { Status = "DatabaseUnavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
 });
+app.MapGet("/debug/sentry-test", (HttpContext _) =>
+    throw new InvalidOperationException("Sentry test exception from digital-wallet-api"));
 
 app.MapPrometheusScrapingEndpoint();
 
