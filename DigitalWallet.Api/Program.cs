@@ -8,6 +8,19 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Sentry for runtime exception tracking and alerts
+var sentryDsn = builder.Configuration["Sentry:Dsn"]
+    ?? Environment.GetEnvironmentVariable("SENTRY_DSN");
+
+if (!string.IsNullOrWhiteSpace(sentryDsn))
+{
+    builder.WebHost.UseSentry(options =>
+    {
+        options.Dsn = sentryDsn;
+        options.Environment = builder.Environment.EnvironmentName;
+    });
+}
+
 // In production, the connection string comes directly from Vault Agent.
 string connectionString;
 
@@ -53,6 +66,29 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 
+// Correlate requests and logs using X-Session-Id header without storing sensitive tokens
+app.Use(async (context, next) =>
+{
+    var rawSessionId = context.Request.Headers["X-Session-Id"].FirstOrDefault();
+    var sessionId = string.IsNullOrWhiteSpace(rawSessionId)
+        ? "anonymous"
+        : rawSessionId.Trim();
+
+    if (sessionId.Length > 64)
+        sessionId = sessionId[..64];
+
+    context.Items["SessionId"] = sessionId;
+
+    var logger = context.RequestServices
+        .GetRequiredService<ILoggerFactory>()
+        .CreateLogger("SessionScope");
+
+    using (logger.BeginScope(new Dictionary<string, object> { ["SessionId"] = sessionId }))
+    {
+        await next();
+    }
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -70,8 +106,11 @@ const decimal MaxAmount = 1_000_000m;
 const int MaxDescriptionLength = 120;
 const long WalletLockKey = 827364L;
 
-app.MapGet("/wallet/balance", async (AppDbContext db) =>
+app.MapGet("/wallet/balance", async (AppDbContext db, ILogger<Program> logger, HttpContext ctx) =>
 {
+    var sessionId = ctx.Items["SessionId"]?.ToString() ?? "anonymous";
+    logger.LogInformation("Fetching wallet balance for SessionId {SessionId}", sessionId);
+
     var totals = await db.Transactions
         .AsNoTracking()
         .GroupBy(_ => 1)
@@ -102,8 +141,11 @@ app.MapGet("/wallet/categories", () => Results.Ok(new
 }))
 .WithName("GetCategories");
 
-app.MapGet("/wallet/transactions", async (string? search, string? category, int? limit, AppDbContext db) =>
+app.MapGet("/wallet/transactions", async (string? search, string? category, int? limit, AppDbContext db, ILogger<Program> logger, HttpContext ctx) =>
 {
+    var sessionId = ctx.Items["SessionId"]?.ToString() ?? "anonymous";
+    logger.LogInformation("Fetching wallet transactions for SessionId {SessionId}", sessionId);
+
     var take = Math.Clamp(limit ?? 100, 1, 500);
     var query = db.Transactions.AsNoTracking();
 
@@ -130,8 +172,9 @@ app.MapGet("/wallet/transactions", async (string? search, string? category, int?
 })
 .WithName("GetTransactions");
 
-app.MapPost("/wallet/transactions", async (CreateTransactionRequest request, AppDbContext db) =>
+app.MapPost("/wallet/transactions", async (CreateTransactionRequest request, AppDbContext db, ILogger<Program> logger, HttpContext ctx) =>
 {
+    var sessionId = ctx.Items["SessionId"]?.ToString() ?? "anonymous";
     var errors = new Dictionary<string, string[]>();
 
     var description = request.Description?.Trim();
@@ -173,6 +216,7 @@ app.MapPost("/wallet/transactions", async (CreateTransactionRequest request, App
 
         if (balance + amount < 0)
         {
+            logger.LogWarning("Insufficient funds for SessionId {SessionId} on amount {Amount}", sessionId, amount);
             return Results.Problem(
                 title: "Insufficient funds",
                 detail: $"Your balance is {Money(balance)} EUR, but this expense is {Money(Math.Abs(amount))} EUR.",
@@ -194,6 +238,9 @@ app.MapPost("/wallet/transactions", async (CreateTransactionRequest request, App
     await db.SaveChangesAsync();
     await dbTx.CommitAsync();
 
+    logger.LogInformation("Created {Type} transaction {TransactionId} for SessionId {SessionId}",
+        transaction.Type, transaction.Id, sessionId);
+
     var dto = new TransactionDto(
         transaction.Id,
         transaction.Description,
@@ -206,8 +253,9 @@ app.MapPost("/wallet/transactions", async (CreateTransactionRequest request, App
 })
 .WithName("CreateTransaction");
 
-app.MapGet("/wallet/analytics", async (string? period, AppDbContext db) =>
+app.MapGet("/wallet/analytics", async (string? period, AppDbContext db, ILogger<Program> logger, HttpContext ctx) =>
 {
+    var sessionId = ctx.Items["SessionId"]?.ToString() ?? "anonymous";
     var now = DateTime.UtcNow;
 
     var (since, label) = period?.ToLowerInvariant() switch
@@ -216,6 +264,8 @@ app.MapGet("/wallet/analytics", async (string? period, AppDbContext db) =>
         "yearly" => (new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc), "yearly"),
         _ => (new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc), "monthly")
     };
+
+    logger.LogInformation("Calculating {Period} analytics for SessionId {SessionId}", label, sessionId);
 
     var inPeriod = db.Transactions.AsNoTracking().Where(t => t.CreatedAt >= since);
 
