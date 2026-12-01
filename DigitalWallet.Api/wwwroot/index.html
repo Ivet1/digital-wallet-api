@@ -541,9 +541,27 @@
 
     <script>
                 const apiBase = window.location.origin;
+                const SESSION_STORAGE_KEY = 'digital_wallet_session_id';
                 let sign = 1;
                 let currentPeriod = 'monthly';
                 let cachedAnalytics = null;
+
+                function getOrCreateSessionId() {
+                    let sessionId = sessionStorage.getItem(SESSION_STORAGE_KEY);
+                    if (!sessionId) {
+                        sessionId = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                            ? window.crypto.randomUUID()
+                            : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                        sessionStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+                    }
+                    return sessionId;
+                }
+
+                function walletFetch(url, options = {}) {
+                    const headers = new Headers(options.headers || {});
+                    headers.set('X-Session-Id', getOrCreateSessionId());
+                    return fetch(url, { ...options, headers });
+                }
 
                 function fmt(n) {
                     return Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -585,7 +603,7 @@
 
                 async function loadWalletData() {
                     try {
-                        const balanceRes = await fetch(`${apiBase}/wallet/balance`);
+                        const balanceRes = await walletFetch(`${apiBase}/wallet/balance`);
                         const balanceData = await balanceRes.json();
                         const bal = balanceData.currentBalance;
 
@@ -598,7 +616,7 @@
                         document.getElementById('totalIn').textContent = '+' + fmt(balanceData.totalIncome) + ' €';
                         document.getElementById('totalOut').textContent = '−' + fmt(Math.abs(balanceData.totalExpense)) + ' €';
 
-                        const analyticsRes = await fetch(`${apiBase}/wallet/analytics?period=${currentPeriod}`);
+                        const analyticsRes = await walletFetch(`${apiBase}/wallet/analytics?period=${currentPeriod}`);
                         cachedAnalytics = await analyticsRes.json();
 
                         updateCategoryDropdown();
@@ -629,7 +647,9 @@
                             });
                         }
 
-                        const txRes = await fetch(`${apiBase}/wallet/transactions`);
+                        const txRes = await fetch(`${apiBase}/wallet/transactions`, {
+                            headers: { 'X-Session-Id': getOrCreateSessionId() }
+                        });
                         const txs = await txRes.json();
 
                         document.getElementById('txCount').textContent =
@@ -678,7 +698,7 @@
                     const amount = Math.abs(parseFloat(document.getElementById('amount').value)) * sign;
 
                     try {
-                        const res = await fetch(`${apiBase}/wallet/transactions`, {
+                        const res = await walletFetch(`${apiBase}/wallet/transactions`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ description, category, amount })
