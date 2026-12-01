@@ -4,7 +4,6 @@ using DigitalWallet.Api.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
 using OpenTelemetry.Metrics;
-using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -58,6 +57,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenTelemetry()
     .WithMetrics(m => m
         .AddAspNetCoreInstrumentation()
+        // .NET runtime metrics: garbage collection, memory, thread pool, exceptions.
+        .AddRuntimeInstrumentation()
         .AddPrometheusExporter());
 
 builder.Services.AddSingleton<DatabaseInitializer>();
