@@ -195,6 +195,7 @@ jobs:
           kubectl delete service postgres-service --ignore-not-found=true
           kubectl delete pod postgres-smoke --ignore-not-found=true
 
+          set +e
           IMAGE_REPO="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
           helm upgrade --install digital-wallet-app deploy-repo/charts/digital-wallet-chart \
             --set image.repository="$IMAGE_REPO" \
@@ -202,6 +203,15 @@ jobs:
             --set replicaCount=1 \
             --set ingress.enabled=false \
             --wait --timeout=180s
+          HELM_EXIT=$?
+          set -e
+          if [ "$HELM_EXIT" -ne 0 ]; then
+            echo "=== PODS ===" && kubectl get pods -A -o wide
+            echo "=== EVENTS ===" && kubectl get events -A --sort-by=.lastTimestamp | tail -n 30
+            echo "=== POSTGRES LOGS ===" && kubectl logs postgres-0 -c postgres --tail=80 || true
+            echo "=== API LOGS ===" && kubectl logs -l app.kubernetes.io/name=digital-wallet-chart --all-containers=true --tail=80 || true
+            exit "$HELM_EXIT"
+          fi
 
       - name: Verify Vault Secret File, Probes & End-to-End Wallet Flow
         run: |
