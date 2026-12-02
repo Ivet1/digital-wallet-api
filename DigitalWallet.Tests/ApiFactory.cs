@@ -1,4 +1,7 @@
-﻿using Microsoft.AspNetCore.Mvc.Testing;
+﻿using DigitalWallet.Api;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
 namespace DigitalWallet.Tests;
@@ -24,17 +27,20 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Same mechanism as production (an environment variable), so the app picks it up when it is built.
         Environment.SetEnvironmentVariable(ConnectionStringVariable, _db.GetConnectionString());
 
-        // The API creates the schema itself in the background; wait until it reports ready.
         using var client = CreateClient();
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (true)
         {
             var response = await client.GetAsync("/ready");
-            if (response.IsSuccessStatusCode) return;
+            if (response.IsSuccessStatusCode) break;
             if (DateTime.UtcNow > deadline)
                 throw new TimeoutException($"The API did not become ready in time (last status {(int)response.StatusCode}).");
             await Task.Delay(250);
         }
+
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.EnsureCreatedAsync();
     }
 
     async Task IAsyncLifetime.DisposeAsync()
