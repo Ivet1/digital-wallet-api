@@ -51,6 +51,22 @@ else
 builder.Services.AddDbContext<AppDbContext>(
     options => options.UseNpgsql(connectionString));
 
+var runMigrationsOnly = args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
+    || string.Equals(Environment.GetEnvironmentVariable("RUN_MIGRATIONS"), "true", StringComparison.OrdinalIgnoreCase);
+
+if (runMigrationsOnly)
+{
+    using var migrationHost = builder.Build();
+    using var scope = migrationHost.Services.CreateScope();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+    logger.LogInformation("Applying EF Core migrations...");
+    await db.Database.MigrateAsync();
+    logger.LogInformation("EF Core migrations applied successfully.");
+    return;
+}
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
