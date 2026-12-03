@@ -256,11 +256,20 @@ jobs:
 
           curl -i -sS --fail-with-body "$BASE_URL/wallet/categories" || { echo "=== API LOGS ==="; kubectl logs "$POD_NAME" -c digital-wallet-chart --tail=60 || true; exit 1; }
 
-          INCOME_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+          INCOME_BODY=$(mktemp)
+          INCOME_STATUS=$(curl -s -o "$INCOME_BODY" -w "%{http_code}" \
             -X POST "$BASE_URL/wallet/transactions" \
             -H "Content-Type: application/json" \
             -d '{"description":"E2E Salary","amount":100.00,"category":"Salary"}')
-          test "$INCOME_STATUS" -eq 201
+          echo "POST /wallet/transactions (income) status: $INCOME_STATUS"
+          cat "$INCOME_BODY" || true
+          echo ""
+          rm -f "$INCOME_BODY"
+          if [ "$INCOME_STATUS" -ne 201 ]; then
+            echo "=== API LOGS ==="
+            kubectl logs "$POD_NAME" -c digital-wallet-chart --tail=60 || true
+            exit 1
+          fi
 
           EXPENSE_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
             -X POST "$BASE_URL/wallet/transactions" \
