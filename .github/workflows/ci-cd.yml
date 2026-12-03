@@ -254,7 +254,7 @@ jobs:
           echo "Running E2E tests against /wallet endpoints..."
           BASE_URL="http://127.0.0.1:18080"
 
-          curl -sf "$BASE_URL/wallet/categories" > /dev/null
+          curl -i -sS --fail-with-body "$BASE_URL/wallet/categories" || { echo "=== API LOGS ==="; kubectl logs "$POD_NAME" -c digital-wallet-chart --tail=60 || true; exit 1; }
 
           INCOME_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
             -X POST "$BASE_URL/wallet/transactions" \
