@@ -195,27 +195,33 @@ jobs:
           kubectl delete service postgres-service --ignore-not-found=true
           kubectl delete pod postgres-smoke --ignore-not-found=true
 
-          set +e
           IMAGE_REPO="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
           helm upgrade --install digital-wallet-app deploy-repo/charts/digital-wallet-chart \
             --set image.repository="$IMAGE_REPO" \
             --set image.tag="${{ github.sha }}" \
             --set replicaCount=1 \
             --set ingress.enabled=false \
-            --wait --timeout=180s
-          HELM_EXIT=$?
+            --timeout=180s
+
+          set +e
+          kubectl wait --for=condition=Ready pod/postgres-0 --timeout=120s
+          PG_READY=$?
+          kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=digital-wallet-chart --timeout=120s
+          APP_READY=$?
           set -e
-          if [ "$HELM_EXIT" -ne 0 ]; then
-            echo "=== PODS ===" && kubectl get pods -A -o wide
-            echo "=== EVENTS ===" && kubectl get events -A --sort-by=.lastTimestamp | tail -n 30
-            echo "=== POSTGRES LOGS ===" && kubectl logs postgres-0 -c postgres --tail=80 || true
-            echo "=== API LOGS ===" && kubectl logs -l app.kubernetes.io/name=digital-wallet-chart --all-containers=true --tail=80 || true
-            echo "=== NOT READY PODS ===" && kubectl get pods -A --no-headers | grep -v -E "Running|Completed" || true
-            for p in $(kubectl get pods -A --no-headers | awk '$2 !~ /Running|Completed/ {print $1":"$2}'); do
-              ns="${p%%:*}"; pod="${p#*:}";
-              echo "=== DESCRIBE $ns/$pod ===" && kubectl describe pod -n "$ns" "$pod" || true;
-            done
-            exit "$HELM_EXIT"
+
+          if [ "$PG_READY" -ne 0 ] || [ "$APP_READY" -ne 0 ]; then
+            echo "=== PODS ==="
+            kubectl get pods -A -o wide
+            echo "=== EVENTS ==="
+            kubectl get events -A --sort-by=.lastTimestamp | tail -n 25
+            echo "=== POSTGRES LOGS ==="
+            kubectl logs postgres-0 -c postgres --tail=60 || true
+            kubectl logs postgres-0 -c vault-agent --tail=40 || true
+            echo "=== API LOGS ==="
+            kubectl logs -l app.kubernetes.io/name=digital-wallet-chart -c digital-wallet-chart --tail=60 || true
+            kubectl logs -l app.kubernetes.io/name=digital-wallet-chart -c vault-agent --tail=40 || true
+            exit 1
           fi
 
       - name: Verify Vault Secret File, Probes & End-to-End Wallet Flow
