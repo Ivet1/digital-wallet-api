@@ -210,6 +210,7 @@ jobs:
             echo "=== EVENTS ===" && kubectl get events -A --sort-by=.lastTimestamp | tail -n 30
             echo "=== POSTGRES LOGS ===" && kubectl logs postgres-0 -c postgres --tail=80 || true
             echo "=== API LOGS ===" && kubectl logs -l app.kubernetes.io/name=digital-wallet-chart --all-containers=true --tail=80 || true
+            echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
             exit "$HELM_EXIT"
           fi
 
