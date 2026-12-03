@@ -210,9 +210,11 @@ jobs:
             echo "=== EVENTS ===" && kubectl get events -A --sort-by=.lastTimestamp | tail -n 30
             echo "=== POSTGRES LOGS ===" && kubectl logs postgres-0 -c postgres --tail=80 || true
             echo "=== API LOGS ===" && kubectl logs -l app.kubernetes.io/name=digital-wallet-chart --all-containers=true --tail=80 || true
-            echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
-            echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
-            echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
+            echo "=== NOT READY PODS ===" && kubectl get pods -A --no-headers | grep -v -E "Running|Completed" || true
+            for p in $(kubectl get pods -A --no-headers | awk '$2 !~ /Running|Completed/ {print $1":"$2}'); do
+              ns="${p%%:*}"; pod="${p#*:}";
+              echo "=== DESCRIBE $ns/$pod ===" && kubectl describe pod -n "$ns" "$pod" || true;
+            done
             exit "$HELM_EXIT"
           fi
 
