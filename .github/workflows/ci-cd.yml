@@ -212,6 +212,7 @@ jobs:
             echo "=== API LOGS ===" && kubectl logs -l app.kubernetes.io/name=digital-wallet-chart --all-containers=true --tail=80 || true
             echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
             echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
+            echo "=== DESCRIBE PODS ===" && kubectl describe pods -A | tail -n 120 || true
             exit "$HELM_EXIT"
           fi
 
